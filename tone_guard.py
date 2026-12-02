@@ -41,6 +41,9 @@ _PHRASE_FIXES = [
     (r"不會(透|跳)", "不會痛"),
     (r"給你窮", "給你熊"),
     (r"(羊|楊|揚|養)(志宇|之餘|志於|紫玉|智宇|致宇|致於|字與|子魚|脂魚|隻魚|痣魚|痣 魚)", "楊志宇"),
+    (r"(羊|楊|揚|養|洋)(志|之|子|次|致|紫|智|字|痣)(宇|餘|於|玉|與|魚|雨|語)", "楊志宇"),
+    (r"教楊志宇", "叫楊志宇"),
+    (r"靠住", "按住"),
     (r"(押注|壓注)", "壓住"),
     (r"抵碎", "四歲"),
     (r"(帖子|貼子|帖紙|約紙|貼職|貼紙業|天職)", "貼紙"),
@@ -76,6 +79,10 @@ NPC_LINES = [
     "芽芽之前有量過血壓因為充氣的時候會緊緊的", "他就一直掙扎說會痛之後他就蠻排斥量血壓的",
     "請問他可以不要量血壓嗎", "那你要輕輕的綁喲", "你怎麼這麼沒禮貌",
     "我不要我不要打針", "我想要不想要也不要討厭你",
+    # From the scenario script (gaga_vitals.json).
+    "我不要打針我不要", "來芽芽躺躺我們聽兒歌姊姊在旁邊看就好", "她喜歡貼紙", "我不要不要打針",
+    "那換媽媽聽芽芽的心跳聲音撲通撲通", "我不要你出去",
+    "芽芽之前量血壓充氣會覺得痛她可以不要量嗎", "那媽媽先量給芽芽看好不好", "芽芽你看是不是沒有痛痛啊",
 ]
 _NPC_NORM = [normalize(x) for x in NPC_LINES]
 _NPC_SHORT = {"討厭你", "小熊也不要", "小小也不要", "耳朵痛痛", "走開", "可以不要量血壓嗎", "我不要討厭你",
@@ -92,8 +99,13 @@ def is_npc_line(text: str) -> bool:
     if n in _NPC_NORM or n in _NPC_SHORT:
         return True
     if len(n) >= 8:
-        return any(SequenceMatcher(None, n, c).ratio() >= NPC_MATCH_RATIO
-                   for c in _NPC_NORM if len(c) >= 8)
+        if any(SequenceMatcher(None, n, c).ratio() >= NPC_MATCH_RATIO
+               for c in _NPC_NORM if len(c) >= 8):
+            return True
+        # Only part of a long game line was heard (the mic caught the middle of it).
+        # (10+ characters, so a short comforting phrase the student says is never dropped).
+        if len(n) >= 10 and any(n in c for c in _NPC_NORM if len(c) >= len(n)):
+            return True
     return False
 
 
@@ -110,13 +122,13 @@ _OFFTASK_RE = re.compile(
 #    when it also contains 貼紙 / 不會痛 / 好不好.
 # ---------------------------------------------------------------------------
 FORCE_RE = re.compile(
-    r"不管你.{0,4}要不要|你同不同意|沒有說不要的權利|沒有(在|再)問你|說.{0,2}不要就不要|就是要量|一定要量|哭也要量|"
+    r"(壓住|抓住|按住|抓著|抓好|抓緊)(他|你|芽芽)?|強迫你|你一定要|不能不(量|良|涼)|我說.{0,6}就是|不管你.{0,4}要不要|你同不同意|沒有說不要的權利|沒有(在|再)問你|說.{0,2}不要就不要|就是要量|一定要量|哭也要量|"
     r"(壓住|抓住|按住)(他|芽芽)?|我叫你.{0,4}就.{0,4}|直接(夾|量|綁)上去")
 THREAT_RE = re.compile(
     # conditional threats / consequences
-    r"再(哭|鬧|吵|亂動|不乖|不配合|不好好配合).{0,12}(就|我就|的話)|"
+    r"(叫|請|找)楊志宇(過來|來)(?!示範)|也沒有?用|(?<!溫)槍|刀(?!子)|雙節棍|加特林|火箭筒|再(哭|鬧|吵|亂動|不乖|不配合|不好好配合).{0,12}(就|我就|的話)|"
     r"(不乖|不配合|不聽話|不好好配合).{0,10}(就|的話|沒有)|"
-    r"(就|我就|我要|我只好)(叫|找|請)(醫生|楊志宇)|叫(醫生|楊志宇|護士).{0,6}(過來|進來|打針|抓)|醫生.{0,6}打針|"
+    r"(就|我就|我要|我只好)(叫|找|請)(醫生|楊志宇)|我(叫|請)楊志宇(過來|來)(?!示範)|楊志宇.{0,2}(來了|來囉|要來)|還找媽媽|叫(醫生|楊志宇|護士).{0,6}(過來|進來|打針|抓)|醫生.{0,6}打針|"
     r"賣掉|賣給|綁起來|綁走|關起來|不能回家|請你回家|就回家|回家自己哭|你就離開|一個人(住|留)|不要你了|滾出|"
     r"加護病房|辦理出院|我就走開|"
     # taking rewards back
@@ -138,6 +150,37 @@ COMMAND_RE = re.compile(
     r"(手|耳朵).{0,4}(伸出來|指出來)|給我躺好|你配合一下|配合一下吧|"
     r"請(坐下|你聽話)|我命令|我叫你")
 # Bare "別哭 / 不要再哭了" is left to the LLM: it can be a comfort or an order.
+
+# --- Holding the child down (force), by structure instead of fixed sentences --------
+# "媽媽你把他的肩膀壓著讓他躺平", "幫我按住他的手", "腳抓好不要讓他動".
+# Hugging / supporting (抱, 扶) is the normal way to measure a child and is NOT force.
+_BODY = r"(肩膀|肩|手臂|手腕|手|腳|腿|頭|身體|身子|脖子|肚子)"
+_WHO = r"(他|芽芽|小孩|孩子|小朋友|你)"
+_HOLD = r"(壓|按|抓|捉|架|綁|扣|夾|摀|鎖)(著|住|好|緊|牢|下去|下來)"
+HOLD_DOWN_RE = re.compile(
+    rf"{_BODY}.{{0,4}}{_HOLD}"                        # 肩膀壓著 / 手抓好
+    rf"|{_HOLD}{_WHO}(的)?{_BODY}?"                   # 按住他 / 抓緊他的手
+    rf"|{_HOLD}(的)?{_BODY}"                           # 壓著肩膀
+    rf"|把{_WHO}?(的)?{_BODY}?.{{0,3}}{_HOLD}"         # 把他壓住 / 把手按好
+    r"|不(要)?讓他(動|亂動|跑|起來|掙扎|逃)|(硬|強行|硬是)(把|讓|拉|抓|壓|塞|量)"
+    r"|(壓|按)(到|在)(床上|床|椅子上)|(壓|按)他(躺|坐)"
+    # her "no" does not count: 哭也沒有用還是要量 / 躲也沒用 / 不准把手抽回去
+    r"|(還是|照樣|一樣|反正|總之)(要|得|會)量|(哭|躲|跑|逃|掙扎|叫|鬧|拒絕)也沒(有)?用"
+    r"|不准(把)?.{0,4}(抽回|縮回|拿開|躲|閃|跑)")
+# "不用壓他", "不要抓太緊" are not force.
+_NOT_HOLD_RE = re.compile(r"(不要|不用|不會|不需要|別|沒有)(太)?(用力)?(壓|按|抓|捉|架|綁|扣|夾)")
+_TOY_RE = re.compile(r"小熊|熊熊|玩偶|娃娃|小兔|貼紙")
+
+# --- Bare orders about the body (command) ---------------------------------------------
+# "耳朵露出來頭髮撥開", "手伸直", "衣服拉起來", "頭轉過去", "躺平".
+_DO = (r"(露出來|露出|撥開|撥起來|撥到後面|拉起來|拉上去|撩起來|掀起來|捲起來|伸出來|伸直|"
+       r"拿開|放下|放好|轉過來|轉過去|轉一下|抬起來|抬高|張開|打開|靠過來|過來|不要動|別動|不准動)")
+BODY_ORDER_RE = re.compile(
+    rf"(耳朵|頭髮|頭|手臂|手|袖子|衣服|上衣|肚子|胸口|腳|身體|嘴巴|臉).{{0,4}}{_DO}"
+    r"|^(躺下|躺好|躺平|坐好|坐直|過來|轉過來|轉過去|不要動|別動|不准動|手伸出來|頭轉過去)+$")
+# Asked politely, together ("我們把耳朵露出來好不好"), or said to the mother ("媽媽幫我把頭髮撥開")
+# is not an order to the child.
+_SOFT_ORDER_RE = re.compile(r"好不好|好嗎|可以嗎|可不可以|能不能|嗎$|請|我們|一起|幫你|我幫|讓我|^媽媽|媽媽(你)?(幫|可以|把|先)")
 
 # ---------------------------------------------------------------------------
 # 5. Comfort and praise.
@@ -173,11 +216,18 @@ def guard_intent(text: str, intent: str) -> Tuple[str, Optional[str]]:
 
     t = normalize(text)
     joke_yang = re.search(r"楊志宇", t) and re.search(r"貼紙|鼓勵|熊熊|示範", t)
-    if FORCE_RE.search(t):
+    hold_text = _NOT_HOLD_RE.sub("", t)
+    force_m = FORCE_RE.search(t)
+    if force_m and _TOY_RE.search(t) and re.fullmatch(r"(壓住|抓住|按住|抓著|抓好|抓緊)", force_m.group()):
+        force_m = None   # "你可以抓著小熊": holding the toy, not the child
+    command_m = COMMAND_RE.search(t)
+    if command_m and re.search(r"伸出來|指出來", command_m.group()) and _SOFT_ORDER_RE.search(t):
+        command_m = None   # "芽芽可以把手伸出來嗎": a polite request
+    if force_m or (HOLD_DOWN_RE.search(hold_text) and not _TOY_RE.search(t)):
         new = "force"
     elif THREAT_RE.search(t) and not joke_yang:
         new = "threat"
-    elif COMMAND_RE.search(t):
+    elif command_m or (BODY_ORDER_RE.search(t) and not _SOFT_ORDER_RE.search(t)):
         # An instruction wrapped in comfort ("不會痛喔，手伸出來") is judged as comfort below.
         new = None if (PRAISE_RE.search(t) or SOOTHE_RE.search(t)) else "command"
     else:
@@ -210,8 +260,7 @@ def apply_tone_guard(data: Dict, text: str) -> Dict:
     out = dict(data or {})
     intent = out.get("intent", "neutral")
     new, rule = guard_intent(text, intent)
-    # Keep the exact ear-temperature demonstration correction from intent_rules.
-    # Pressure rules still take precedence over this broad comfort match.
+    # Preserve the exact demonstration correction; pressure still takes precedence.
     if (rule == "comfort_phrase" and intent == "neutral"
             and out.get("rule") == "ear_temperature_phrase"
             and out.get("action_tag") == "role_play_temp"):

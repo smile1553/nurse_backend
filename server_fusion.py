@@ -339,6 +339,18 @@ def _tension_to_stage(tension: float) -> int:
     return 0
 
 
+# Sentences that are not the student: the game's own mother / Yaya voice picked up by the
+# microphone, and ASR hallucinations. They are not written to the transcript or the
+# student's record, and Unity gets them as "ignored" (they cannot pass a step).
+NOT_STUDENT_RULES = {"game_voice_line", "asr_noise"}
+
+
+def _not_student_rule(fusion_res: Dict[str, Any]) -> str:
+    llm = fusion_res.get("llm") or fusion_res.get("semantic_analysis") or {}
+    rule = str(llm.get("guard_rule") or "")
+    return rule if rule in NOT_STUDENT_RULES else ""
+
+
 def _build_unity_emotion_payload(
     fusion_res: Dict[str, Any],
     result_type: str = "emotion_result",
@@ -394,8 +406,9 @@ async def analyze_transcript_for_unity(
         )
         fusion_session._prev_tension = tension
 
+        not_student = _not_student_rule(fusion_res)
         text = (fusion_res.get("text", "") or "").strip()
-        if text:
+        if text and not not_student:
             fusion_session._history.append(text)
 
     fusion_res = dict(fusion_res)
@@ -411,10 +424,15 @@ async def analyze_transcript_for_unity(
         fusion_res["asr"] = {**fusion_res.get("asr", {}), **asr_meta}
 
     latest.update(fusion_res)
-    if (fusion_res.get("text", "") or fusion_res.get("raw_text", "")):
+    if not_student:
+        fusion_res["ignored"] = True
+        fusion_res["reason"] = not_student
+        print(f"[ignored] {not_student}: {fusion_res.get('text', '')}")
+    elif (fusion_res.get("text", "") or fusion_res.get("raw_text", "")):
         append_transcript_entry(fusion_res)
 
-    return _build_unity_emotion_payload(fusion_res)
+    extra = {"ignored": True, "reason": not_student} if not_student else None
+    return _build_unity_emotion_payload(fusion_res, extra=extra)
 
 
 fusion_session = FusionSession()
@@ -967,7 +985,7 @@ async def upload_audio(request: Request):
             kid_state = fusion_res.get("kidEmotionState") or tension_to_kid_emotion_state(tension)
             ignored = bool(fusion_res.get("ignored", False)) or not bool(
                 (fusion_res.get("text") or "").strip()
-            )
+            ) or bool(_not_student_rule(fusion_res))
             response = {
                 "ok": True,
                 "ignored": ignored,

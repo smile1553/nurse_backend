@@ -16,7 +16,9 @@ from typing import Dict
 HARSH_RE = re.compile(
     r"不乖|很醜|好醜|醜死|白癡|笨蛋|煩不煩|煩死|吵死|閉嘴|不准|不許|給我|快一點|快點|快啦|"
     r"再哭|不要再哭|一直哭|叫醫生|要打針了|打你|罵你|揍|兇你|耳光|生氣了喔|"
-    r"不然|否則|再不|不聽話|怎麼這麼|怎麼可以"
+    r"不然|否則|再不|不聽話|怎麼這麼|怎麼可以|"
+    # Holding the child down is force even when asked politely (請按住芽芽).
+    r"按住|壓住|抓住|抓著|抓好|抓緊|拉著|塞進|綁起來|綁走|一定要量|不管你"
 )
 
 # Asking for consent / inviting: the sentence ends with (or contains) a question that lets

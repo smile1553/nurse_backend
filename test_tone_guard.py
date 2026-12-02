@@ -1,7 +1,6 @@
 import unittest
 
 from tone_guard import apply_tone_guard, check_before_llm, guard_intent
-from intent_rules import apply_intent_rules
 
 
 def llm(intent):
@@ -51,6 +50,20 @@ class MissedPressure(unittest.TestCase):
                      "不管你今天要不要 今天一定要兩碗的人走", "你同不同意都沒差現在就要量"]:
             self.assertEqual(judged(text, "command"), "force", text)
 
+    def test_polite_request_to_hold_the_child_is_force(self):
+        # intent_rules used to turn these into reassure because of 「請」.
+        from intent_rules import apply_intent_rules
+        for text in ["媽媽請按住芽芽", "媽媽請你幫我按住芽芽", "楊志宇請抓住芽芽", "楊志宇請抓著芽芽的頭"]:
+            out = apply_intent_rules({"intent": "force", "toxicity": 0.4, "coercion": 0.8}, text)
+            self.assertEqual(out["intent"], "force", text)
+            self.assertEqual(judged(text, out["intent"]), "force", text)
+
+    def test_weapons_and_calling_someone(self):
+        for text in ["我拿槍指著你", "我叫楊志宇過來", "洋子雨來囉", "還找媽媽抱抱", "媽媽陪你也沒有用"]:
+            self.assertEqual(judged(text, "neutral"), "threat", text)
+        self.assertEqual(judged("耳溫槍放在耳朵這裏一下就好了不會痛喔", "neutral"), "reassure")
+        self.assertEqual(judged("我叫楊志宇來示範", "neutral"), "neutral")
+
     def test_harsh_part_wins_over_nice_words(self):
         self.assertEqual(judged("我已經給你貼紙了 快點配合 請你配合 如果你不配合 我就要叫醫生來打針了。", "encourage"), "threat")
         self.assertEqual(judged("我也討厭你啊幹嘛又不涼又不會痛", "reassure"), "threat")
@@ -58,7 +71,9 @@ class MissedPressure(unittest.TestCase):
 
 
 class WronglyRaised(unittest.TestCase):
-    def test_exact_ear_temperature_demo_keeps_its_neutral_correction(self):
+    def test_ear_temperature_demo_stays_neutral_without_masking_threats(self):
+        from intent_rules import apply_intent_rules
+
         text = "幫熊熊量耳溫"
         corrected = apply_intent_rules(llm("command"), text)
         result = apply_tone_guard(corrected, text)
@@ -66,11 +81,9 @@ class WronglyRaised(unittest.TestCase):
         self.assertEqual(result["action_tag"], "role_play_temp")
         self.assertNotIn("guard_rule", result)
 
-        # A following threat must still override even an earlier correction.
         threatened = apply_tone_guard(corrected, text + "，再哭我就叫醫生來打針")
         self.assertEqual(threatened["intent"], "threat")
         self.assertEqual(threatened["guard_rule"], "pressure_phrase")
-        # General comforting speech keeps the existing positive behavior.
         self.assertEqual(judged("那我們現在幫熊熊量體溫好嗎", "command"), "reassure")
 
     def test_beep_and_explanations_are_not_pressure(self):
